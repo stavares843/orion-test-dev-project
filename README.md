@@ -1,7 +1,7 @@
 # orion-test-dev-project
 
 
-This project is built using Swift, with zero Storyboard, using UI elements programmatically using UIKit classes.
+This project is built using Swift, using UI elements programmatically using UIKit classes.
 
 Docs generated with Jazzy. You can run `open docs/index.html` in the terminal to display the docs in the browser.
 
