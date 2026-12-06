@@ -5,8 +5,8 @@ class TopSitesViewController: UIViewController, WKNavigationDelegate {
 
     // MARK: - Properties
 
-    private var webView: WKWebView!
-    private var fileURL: URL?
+    private(set) var webView: WKWebView?
+    private(set) var fileURL: URL?
 
     // MARK: - Initialization
 
@@ -19,30 +19,22 @@ class TopSitesViewController: UIViewController, WKNavigationDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        title = "Top Sites"
+        view.backgroundColor = .systemBackground
 
-        setupWebView()
+        let webView = WKWebView(frame: view.bounds)
+        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.navigationDelegate = self
+        view.addSubview(webView)
+        self.webView = webView
+
         loadExtensionOutput()
-    }
-
-    deinit {
-        webView.removeFromSuperview()
-        webView = nil
     }
 
     // MARK: - Private Methods
 
-    private func setupWebView() {
-        webView = WKWebView(frame: view.bounds)
-        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        webView.navigationDelegate = self
-        view.addSubview(webView)
-    }
-
+    /// Mock output: WebKit cannot run the downloaded Firefox add-on, so show a static list instead.
     private func loadExtensionOutput() {
-        guard let fileURL = fileURL else { return }
-
-        webView.loadFileURL(fileURL, allowingReadAccessTo: fileURL.deletingLastPathComponent())
-
         let urls = getTopSites()
         let htmlString = """
             <html>
@@ -71,6 +63,7 @@ class TopSitesViewController: UIViewController, WKNavigationDelegate {
                 </head>
                 <body>
                     <h1>Top Sites</h1>
+                    <p>Installed: \(fileURL?.lastPathComponent ?? "none") (mock)</p>
                     <ul>
                         \(urls.map { "<li><a href=\"\($0)\">\($0)</a></li>" }.joined())
                     </ul>
@@ -78,10 +71,7 @@ class TopSitesViewController: UIViewController, WKNavigationDelegate {
             </html>
             """
 
-        DispatchQueue.main.async {
-            self.webView.loadHTMLString(htmlString, baseURL: nil)
-        }
-
+        webView?.loadHTMLString(htmlString, baseURL: nil)
     }
 
     private func getTopSites() -> [String] {
