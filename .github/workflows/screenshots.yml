@@ -8,7 +8,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Pick and boot an iPhone simulator
         id: sim
@@ -49,7 +49,7 @@ jobs:
           ls -la screenshots
           cat screenshots/manifest.json || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots
