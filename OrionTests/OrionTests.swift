@@ -19,6 +19,27 @@ final class BrowserViewControllerTests: XCTestCase {
         super.tearDown()
     }
 
+    func testScriptRenamesOnlyTheInstallButton() {
+        let html = """
+            <html><body>
+            <a class="Button Button--action AMInstallButton-button" href="https://addons.mozilla.org/firefox/downloads/file/1/a.xpi">Add to Firefox</a>
+            <a class="Button Button--action ContributeCard-button" href="https://example.com/donate">Donate</a>
+            </body></html>
+            """
+        sut.webView.loadHTMLString(html, baseURL: URL(string: "https://addons.mozilla.org/en-US/firefox/addon/x/"))
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !self.sut.webView.isLoading }, object: nil)
+        wait(for: [loaded], timeout: 10)
+
+        let evaluated = expectation(description: "javascript evaluated")
+        let script = "[document.querySelector('.AMInstallButton-button').textContent, document.querySelector('.ContributeCard-button').textContent].join('|')"
+        sut.webView.evaluateJavaScript(script) { result, error in
+            XCTAssertNil(error)
+            XCTAssertEqual(result as? String, "+ Add to Orion|Donate")
+            evaluated.fulfill()
+        }
+        wait(for: [evaluated], timeout: 10)
+    }
+
     func testUsesFirefoxDesktopUserAgent() {
         XCTAssertEqual(sut.webView.customUserAgent, BrowserViewController.firefoxUserAgent)
         XCTAssertTrue(BrowserViewController.firefoxUserAgent.contains("Firefox/"))

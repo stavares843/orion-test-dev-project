@@ -32,7 +32,8 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
     static let installButtonScript = """
         (function() {
             if (location.hostname !== 'addons.mozilla.org') { return; }
-            var selector = '.AMInstallButton-button, .InstallButtonWrapper-download-link, .Button--action';
+            // Not .Button--action: AMO also uses it for contribute and review buttons.
+            var selector = '.AMInstallButton-button, .InstallButtonWrapper-download-link';
             function hook() {
                 document.querySelectorAll(selector).forEach(function(button) {
                     if (button.dataset.orionHooked) { return; }
