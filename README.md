@@ -7,9 +7,10 @@ https://user-images.githubusercontent.com/29093946/228093990-c50815b2-0d1b-49ed-
 ## What it does
 
 - Opens the add-on page in a `WKWebView` with a desktop Firefox user agent, so the site shows its "Add to Firefox" button.
-- Injects a user script that relabels that button "+ Add to Orion" and sends the `.xpi` link to the app when tapped.
-- Downloads the `.xpi` into `Application Support/Extensions` and shows a Top Sites page (a fixed list of 10 sites, not the real `topSites` API).
-- Basic browser chrome: back, address bar (adds `https://` when missing), new tab, error alerts on failed loads.
+- Injects a user script that relabels that button "+ Add to Orion" and sends the `.xpi` link and add-on name to the app when tapped.
+- Asks first in a bottom sheet (name, source, file size, download progress, Cancel and Install). Install downloads the `.xpi` into `Application Support/Extensions`.
+- Then shows a native Top Sites grid (a fixed list of 10 sites, not the real `topSites` API) with a banner to remove the add-on. Tapping a site opens it in the browser.
+- Browser chrome is a floating bar at the bottom: back, an address field that shows the host until you edit it (adds `https://` when missing, searches otherwise), and new tab. Light and dark mode.
 
 <img width="486" alt="Screenshot of the Top Sites page" src="https://user-images.githubusercontent.com/29093946/228094133-255bf398-79f3-4217-8e96-ac86c8bb4c6a.png">
 
@@ -30,7 +31,7 @@ xcodebuild test -project Orion.xcodeproj -scheme Orion \
   -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:OrionTests
 ```
 
-Unit tests cover URL normalization, the user agent, the injected script, message handler registration, view controller release (no retain cycle) and saving the downloaded file. UI tests (`OrionUITests`) check the browser chrome and run from Xcode. CI runs the unit tests on pushes to `main` and on pull requests.
+Unit tests cover URL normalization, host display, search fallback, the user agent, the injected script, install message parsing, message handler registration, view controller release (no retain cycle), saving the downloaded file, the install sheet text and the Top Sites grid. UI tests (`OrionUITests`) check the browser chrome and run from Xcode. CI runs the unit tests on pushes to `main` and on pull requests.
 
 ## Limitations
 
