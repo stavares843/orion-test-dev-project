@@ -159,12 +159,28 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
     // MARK: - Extension install (mock)
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        // The handler is visible to every page and frame in the web view, not only where the
+        // user script runs, so only accept messages from the AMO main frame with an AMO .xpi URL.
+        let origin = message.frameInfo.securityOrigin
         guard message.name == Self.messageHandlerName,
+              message.frameInfo.isMainFrame,
+              origin.protocol == "https", origin.host == Self.extensionHost,
               let urlString = message.body as? String,
-              let url = URL(string: urlString) else {
+              let url = URL(string: urlString),
+              Self.isAllowedExtensionURL(url) else {
             return
         }
         installExtension(from: url)
+    }
+
+    static let extensionHost = "addons.mozilla.org"
+
+    /// Only https .xpi downloads from addons.mozilla.org may be installed.
+    static func isAllowedExtensionURL(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https"
+            && url.host?.lowercased() == extensionHost
+            && url.port == nil
+            && url.pathExtension.lowercased() == "xpi"
     }
 
     /// Downloads the .xpi and stores it in Application Support/Extensions. This is a mock

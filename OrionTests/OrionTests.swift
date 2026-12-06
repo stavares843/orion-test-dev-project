@@ -72,6 +72,19 @@ final class BrowserViewControllerTests: XCTestCase {
         XCTAssertNil(BrowserViewController.normalizedURL(from: "javascript:alert(1)"))
     }
 
+    func testOnlyHTTPSAddonsMozillaXpiURLsAreAllowed() {
+        func allowed(_ string: String) -> Bool {
+            BrowserViewController.isAllowedExtensionURL(URL(string: string)!)
+        }
+        XCTAssertTrue(allowed("https://addons.mozilla.org/firefox/downloads/file/4273205/top_sites_button-1.6.xpi"))
+        XCTAssertTrue(allowed(BrowserViewController.fallbackExtensionURL.absoluteString))
+        XCTAssertFalse(allowed("http://addons.mozilla.org/firefox/downloads/file/1/a.xpi"))
+        XCTAssertFalse(allowed("https://evil.example/a.xpi"))
+        XCTAssertFalse(allowed("https://addons.mozilla.org.evil.example/a.xpi"))
+        XCTAssertFalse(allowed("https://addons.mozilla.org/en-US/firefox/addon/top-sites-button/"))
+        XCTAssertFalse(allowed("file:///etc/passwd.xpi"))
+    }
+
     func testMoveDownloadedExtensionUsesXpiNameAndReplacesExistingFile() throws {
         let name = "orion-test-\(UUID().uuidString).xpi"
         let first = try makeTemporaryFile(contents: "one")
