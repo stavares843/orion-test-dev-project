@@ -154,6 +154,44 @@ final class BrowserViewControllerTests: XCTestCase {
         XCTAssertFalse(sut.installExtension(from: url))
     }
 
+    func testDisplayHostShowsOnlyTheHost() {
+        XCTAssertEqual(BrowserViewController.displayHost(for: URL(string: "https://addons.mozilla.org/en-US/firefox/addon/top-sites-button/")), "addons.mozilla.org")
+        XCTAssertEqual(BrowserViewController.displayHost(for: URL(string: "http://Example.COM/path?q=1")), "example.com")
+        XCTAssertEqual(BrowserViewController.displayHost(for: nil), "")
+    }
+
+    func testAddressFieldShowsHostAfterLoading() {
+        sut.webView.loadHTMLString("<html><body></body></html>", baseURL: URL(string: "https://example.com/some/page"))
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !self.sut.webView.isLoading }, object: nil)
+        wait(for: [loaded], timeout: 10)
+        XCTAssertTrue(sut.urlTextField.text?.hasSuffix("example.com") == true)
+        XCTAssertFalse(sut.urlTextField.text?.contains("/some/page") == true)
+    }
+
+    func testSearchURLForNonAddressInput() {
+        XCTAssertEqual(BrowserViewController.searchURL(for: " top sites ")?.absoluteString, "https://duckduckgo.com/?q=top%20sites")
+        XCTAssertNil(BrowserViewController.searchURL(for: "  "))
+    }
+
+    func testInstallRequestReadsURLAndName() {
+        let url = "https://addons.mozilla.org/firefox/downloads/file/1/a.xpi"
+        let request = BrowserViewController.installRequest(from: ["url": url, "name": " Top Sites Button "])
+        XCTAssertEqual(request?.url.absoluteString, url)
+        XCTAssertEqual(request?.name, "Top Sites Button")
+        XCTAssertNil(BrowserViewController.installRequest(from: ["url": url, "name": ""])?.name)
+        XCTAssertEqual(BrowserViewController.installRequest(from: url)?.url.absoluteString, url)
+        XCTAssertNil(BrowserViewController.installRequest(from: ["name": "No URL"]))
+        XCTAssertNil(BrowserViewController.installRequest(from: 42))
+    }
+
+    func testInstallSheetTitleAndSubtitle() {
+        let url = BrowserViewController.fallbackExtensionURL
+        XCTAssertEqual(InstallSheetViewController(extensionURL: url, addonName: nil).addonName, "Top Sites Button")
+        XCTAssertEqual(InstallSheetViewController(extensionURL: url, addonName: "Other").addonName, "Other")
+        XCTAssertEqual(InstallSheetViewController.subtitle(fileSize: nil), "From addons.mozilla.org")
+        XCTAssertTrue(InstallSheetViewController.subtitle(fileSize: 2_048).hasPrefix("From addons.mozilla.org · "))
+    }
+
     private func makeTemporaryFile(contents: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tmp")
         try contents.write(to: url, atomically: true, encoding: .utf8)
@@ -172,10 +210,20 @@ final class TopSitesViewControllerTests: XCTestCase {
         XCTAssertNil(weakController)
     }
 
-    func testCreatesWebViewWhenLoaded() {
-        let controller = TopSitesViewController(extensionFileURL: URL(fileURLWithPath: "/tmp/test.xpi"))
+    func testShowsTenSitesWhenLoaded() throws {
+        let controller = TopSitesViewController(extensionFileURL: URL(fileURLWithPath: "/tmp/test.xpi"), addonName: "Top Sites Button")
         controller.loadViewIfNeeded()
-        XCTAssertNotNil(controller.webView)
-        XCTAssertEqual(controller.title, "Top Sites")
+        let collectionView = try XCTUnwrap(controller.collectionView)
+        XCTAssertEqual(collectionView.numberOfSections, 1)
+        XCTAssertEqual(collectionView.numberOfItems(inSection: 0), 10)
+        XCTAssertEqual(TopSitesViewController.sites.count, 10)
+    }
+
+    func testTileLabelDropsWwwAndTopLevelDomain() {
+        let labels = TopSitesViewController.sites.map(TopSitesViewController.tileLabel(for:))
+        XCTAssertEqual(labels, ["google", "youtube", "facebook", "wikipedia", "twitter",
+                                "amazon", "reddit", "instagram", "netflix", "linkedin"])
+        XCTAssertEqual(TopSitesViewController.tileLabel(for: URL(string: "https://news.ycombinator.com")!), "news.ycombinator")
+        XCTAssertEqual(TopSitesViewController.tileLabel(for: URL(string: "http://localhost:8080")!), "localhost")
     }
 }
