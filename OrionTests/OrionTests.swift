@@ -27,8 +27,11 @@ final class BrowserViewControllerTests: XCTestCase {
             </body></html>
             """
         sut.webView.loadHTMLString(html, baseURL: URL(string: "https://addons.mozilla.org/en-US/firefox/addon/x/"))
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !self.sut.webView.isLoading }, object: nil)
-        wait(for: [loaded], timeout: 10)
+        // Wait for the navigation delegate to update the field, not for isLoading, which can stay true in a headless test.
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.sut.urlTextField.text?.hasSuffix("example.com") == true
+        }, object: nil)
+        wait(for: [shown], timeout: 15)
 
         let evaluated = expectation(description: "javascript evaluated")
         let script = "[document.querySelector('.AMInstallButton-button').textContent, document.querySelector('.ContributeCard-button').textContent].join('|')"
@@ -52,8 +55,11 @@ final class BrowserViewControllerTests: XCTestCase {
 
     func testMessageHandlerIsRegisteredBeforeAnyPageLoads() {
         sut.webView.loadHTMLString("<html><body></body></html>", baseURL: nil)
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !self.sut.webView.isLoading }, object: nil)
-        wait(for: [loaded], timeout: 10)
+        // Wait for the navigation delegate to update the field, not for isLoading, which can stay true in a headless test.
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.sut.urlTextField.text?.hasSuffix("example.com") == true
+        }, object: nil)
+        wait(for: [shown], timeout: 15)
 
         let evaluated = expectation(description: "javascript evaluated")
         let script = "typeof window.webkit.messageHandlers.\(BrowserViewController.messageHandlerName).postMessage"
@@ -162,8 +168,11 @@ final class BrowserViewControllerTests: XCTestCase {
 
     func testAddressFieldShowsHostAfterLoading() {
         sut.webView.loadHTMLString("<html><body></body></html>", baseURL: URL(string: "https://example.com/some/page"))
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !self.sut.webView.isLoading }, object: nil)
-        wait(for: [loaded], timeout: 10)
+        // Wait for the navigation delegate to update the field, not for isLoading, which can stay true in a headless test.
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.sut.urlTextField.text?.hasSuffix("example.com") == true
+        }, object: nil)
+        wait(for: [shown], timeout: 15)
         XCTAssertTrue(sut.urlTextField.text?.hasSuffix("example.com") == true)
         XCTAssertFalse(sut.urlTextField.text?.contains("/some/page") == true)
     }
