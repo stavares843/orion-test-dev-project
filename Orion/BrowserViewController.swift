@@ -325,7 +325,10 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
     }
 
     private func showInstalledExtension(at fileURL: URL, name: String) {
-        let topSites = TopSitesViewController(extensionFileURL: fileURL)
+        let topSites = TopSitesViewController(extensionFileURL: fileURL, addonName: name)
+        topSites.onOpenSite = { [weak self] url in
+            self?.webView.load(URLRequest(url: url))
+        }
         if let navigationController = navigationController {
             navigationController.pushViewController(topSites, animated: true)
         } else {
