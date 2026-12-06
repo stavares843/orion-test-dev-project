@@ -73,7 +73,7 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = Theme.background
 
         let contentController = WKUserContentController()
         contentController.add(WeakScriptMessageHandler(delegate: self), name: Self.messageHandlerName)
@@ -91,17 +91,18 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
         let bar = makeURLBar()
         view.addSubview(bar)
 
+        // The bar floats above the safe area and follows the keyboard when it appears.
         let guide = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             webView.topAnchor.constraint(equalTo: guide.topAnchor),
             webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            webView.bottomAnchor.constraint(equalTo: bar.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: bar.topAnchor, constant: -10),
 
-            bar.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 8),
-            bar.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -8),
-            bar.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
-            bar.heightAnchor.constraint(equalToConstant: 36)
+            bar.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
+            bar.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -12),
+            bar.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -10),
+            bar.heightAnchor.constraint(equalToConstant: Self.barHeight)
         ])
 
         if let startURL = startURL {
@@ -109,21 +110,34 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
         }
     }
 
-    private func makeURLBar() -> UIStackView {
-        let backButton = UIButton(type: .system)
-        backButton.setImage(UIImage(systemName: "chevron.left"), for: .normal)
-        backButton.accessibilityLabel = "Back"
-        backButton.addTarget(self, action: #selector(goBack), for: .touchUpInside)
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        // The lock icon is an image in the text, so redraw it for light or dark mode.
+        updateAddressDisplay()
+    }
 
-        let newTabButton = UIButton(type: .system)
-        newTabButton.setImage(UIImage(systemName: "plus"), for: .normal)
-        newTabButton.accessibilityLabel = "New Tab"
-        newTabButton.addTarget(self, action: #selector(newTab), for: .touchUpInside)
+    private static let barHeight: CGFloat = 48
+
+    private func makeURLBar() -> UIStackView {
+        let backButton = makeBarButton(systemImage: "chevron.left", label: "Back", action: #selector(goBack))
+        let newTabButton = makeBarButton(systemImage: "plus", label: "New Tab", action: #selector(newTab))
 
         let textField = UITextField()
-        textField.borderStyle = .roundedRect
-        textField.placeholder = "Enter address"
-        textField.keyboardType = .URL
+        Theme.styleCard(textField)
+        textField.textAlignment = .center
+        textField.font = .systemFont(ofSize: 16, weight: .medium)
+        textField.textColor = Theme.text
+        textField.tintColor = Theme.accent
+        textField.attributedPlaceholder = NSAttributedString(
+            string: "Search or enter address",
+            attributes: [.foregroundColor: Theme.secondaryText]
+        )
+        textField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: Self.barHeight))
+        textField.leftViewMode = .always
+        // Matching padding on the right keeps the host centered; the clear button replaces it while editing.
+        textField.rightView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: Self.barHeight))
+        textField.rightViewMode = .unlessEditing
+        textField.keyboardType = .webSearch
         textField.autocapitalizationType = .none
         textField.autocorrectionType = .no
         textField.returnKeyType = .go
@@ -132,14 +146,60 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
         textField.delegate = self
         urlTextField = textField
 
-        backButton.setContentHuggingPriority(.required, for: .horizontal)
-        newTabButton.setContentHuggingPriority(.required, for: .horizontal)
-
         let stack = UIStackView(arrangedSubviews: [backButton, textField, newTabButton])
         stack.axis = .horizontal
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
         return stack
+    }
+
+    private func makeBarButton(systemImage: String, label: String, action: Selector) -> UIButton {
+        let button = UIButton(type: .system)
+        Theme.styleCard(button)
+        button.tintColor = Theme.text
+        let symbol = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+        button.setImage(UIImage(systemName: systemImage, withConfiguration: symbol), for: .normal)
+        button.accessibilityLabel = label
+        button.addTarget(self, action: action, for: .touchUpInside)
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: Self.barHeight),
+            button.heightAnchor.constraint(equalToConstant: Self.barHeight)
+        ])
+        return button
+    }
+
+    // MARK: - Address display
+
+    /// What the address bar shows while not editing: only the host, like "addons.mozilla.org".
+    static func displayHost(for url: URL?) -> String {
+        url?.host?.lowercased() ?? ""
+    }
+
+    /// Shows the host (with a lock for https) while not editing. While editing the full URL is shown.
+    private func updateAddressDisplay() {
+        guard let textField = urlTextField, !textField.isEditing else { return }
+        let url = webView.url
+        let host = Self.displayHost(for: url)
+        guard !host.isEmpty else {
+            textField.text = nil
+            return
+        }
+
+        let text = NSMutableAttributedString()
+        let lockConfig = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        if url?.scheme?.lowercased() == "https",
+           let lock = UIImage(systemName: "lock.fill", withConfiguration: lockConfig)?
+            .withTintColor(Theme.secondaryText.resolvedColor(with: traitCollection), renderingMode: .alwaysOriginal) {
+            let attachment = NSTextAttachment()
+            attachment.image = lock
+            text.append(NSAttributedString(attachment: attachment))
+            text.append(NSAttributedString(string: " "))
+        }
+        text.append(NSAttributedString(string: host))
+        text.addAttributes([.font: textField.font ?? .systemFont(ofSize: 16), .foregroundColor: Theme.text],
+                           range: NSRange(location: 0, length: text.length))
+        textField.attributedText = text
+        textField.textAlignment = .center
     }
 
     // MARK: - URL handling
@@ -156,6 +216,15 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
             return nil
         }
         return url
+    }
+
+    /// Anything that is not an address is searched, as the placeholder promises.
+    static func searchURL(for input: String) -> URL? {
+        let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return nil }
+        var components = URLComponents(string: "https://duckduckgo.com/")
+        components?.queryItems = [URLQueryItem(name: "q", value: query)]
+        return components?.url
     }
 
     // MARK: - Extension install (mock)
@@ -277,7 +346,11 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        urlTextField.text = webView.url?.absoluteString
+        updateAddressDisplay()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        updateAddressDisplay()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -296,8 +369,18 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
 
     // MARK: - UITextFieldDelegate
 
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+        textField.text = webView.url?.absoluteString
+        DispatchQueue.main.async { textField.selectAll(nil) }
+    }
+
+    func textFieldDidEndEditing(_ textField: UITextField) {
+        updateAddressDisplay()
+    }
+
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-        guard let url = Self.normalizedURL(from: textField.text ?? "") else {
+        let input = textField.text ?? ""
+        guard let url = Self.normalizedURL(from: input) ?? Self.searchURL(for: input) else {
             showError(title: "Invalid address", error: URLError(.badURL))
             return false
         }

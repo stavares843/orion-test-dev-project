@@ -17,6 +17,7 @@
 		56D0E3B929CF88C700E32EC2 /* OrionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56D0E3B829CF88C700E32EC2 /* OrionUITests.swift */; };
 		56D0E3BB29CF88C700E32EC2 /* OrionUITestsLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56D0E3BA29CF88C700E32EC2 /* OrionUITestsLaunchTests.swift */; };
 		56D0E3CA29CF890D00E32EC2 /* BrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56D0E3C929CF890D00E32EC2 /* BrowserViewController.swift */; };
+		A10000000000000000000002 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* Theme.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,6 +52,7 @@
 		56D0E3B829CF88C700E32EC2 /* OrionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrionUITests.swift; sourceTree = "<group>"; };
 		56D0E3BA29CF88C700E32EC2 /* OrionUITestsLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrionUITestsLaunchTests.swift; sourceTree = "<group>"; };
 		56D0E3C929CF890D00E32EC2 /* BrowserViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserViewController.swift; sourceTree = "<group>"; };
+		A10000000000000000000001 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -104,6 +106,7 @@
 				564D47E829D0FEBC00AEC1FA /* TopSitesViewController.swift */,
 				56853C7A29D05F5B00FF7425 /* manifest.json */,
 				56D0E3C929CF890D00E32EC2 /* BrowserViewController.swift */,
+				A10000000000000000000001 /* Theme.swift */,
 				56D0E39729CF88C600E32EC2 /* AppDelegate.swift */,
 				56D0E39929CF88C600E32EC2 /* SceneDelegate.swift */,
 				56D0E3A029CF88C600E32EC2 /* Assets.xcassets */,
@@ -286,6 +289,7 @@
 				56D0E39829CF88C600E32EC2 /* AppDelegate.swift in Sources */,
 				564D47E929D0FEBC00AEC1FA /* TopSitesViewController.swift in Sources */,
 				56D0E3CA29CF890D00E32EC2 /* BrowserViewController.swift in Sources */,
+				A10000000000000000000002 /* Theme.swift in Sources */,
 				56D0E39A29CF88C600E32EC2 /* SceneDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
