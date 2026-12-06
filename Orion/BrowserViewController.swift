@@ -1,220 +1,242 @@
 import UIKit
 import WebKit
 
-class BrowserViewController: UIViewController, WKNavigationDelegate, UITextFieldDelegate, WKUIDelegate, WKScriptMessageHandler {
+/// Forwards script messages to a weakly held handler. WKUserContentController retains
+/// its message handlers strongly, so registering the view controller directly would leak it.
+final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var delegate: WKScriptMessageHandler?
 
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "installExtension" else {
-            return
-        }
-
-        guard let extensionURLString = message.body as? String,
-              let extensionURL = URL(string: extensionURLString) else {
-            print("Error: Invalid extension URL")
-            return
-        }
-
-        installExtension(from: extensionURL)
+    init(delegate: WKScriptMessageHandler) {
+        self.delegate = delegate
     }
 
-    var webView: WKWebView!
-    var urlTextField: UITextField!
-    var backButton: UIBarButtonItem!
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        delegate?.userContentController(userContentController, didReceive: message)
+    }
+}
 
-    // Define the URL of the Firefox extension
-    let firefoxExtensionURL = URL(string: "https://addons.mozilla.org/firefox/downloads/latest/top-sites-button/addon-483724-latest.xpi")!
+class BrowserViewController: UIViewController, WKNavigationDelegate, UITextFieldDelegate, WKScriptMessageHandler {
+
+    static let messageHandlerName = "installExtension"
+
+    /// Desktop Firefox user agent so addons.mozilla.org shows the "Add to Firefox" button.
+    static let firefoxUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0"
+
+    static let defaultStartURL = URL(string: "https://addons.mozilla.org/en-US/firefox/addon/top-sites-button/")!
+
+    /// Used when the install button on the page has no direct .xpi link.
+    static let fallbackExtensionURL = URL(string: "https://addons.mozilla.org/firefox/downloads/latest/top-sites-button/latest.xpi")!
+
+    /// Hooks the AMO install button (it can render late, so a MutationObserver retries)
+    /// and sends the .xpi URL to the app instead of letting the page handle the click.
+    static let installButtonScript = """
+        (function() {
+            if (location.hostname !== 'addons.mozilla.org') { return; }
+            var selector = '.AMInstallButton-button, .InstallButtonWrapper-download-link, .Button--action';
+            function hook() {
+                document.querySelectorAll(selector).forEach(function(button) {
+                    if (button.dataset.orionHooked) { return; }
+                    button.dataset.orionHooked = '1';
+                    button.textContent = '+ Add to Orion';
+                    button.addEventListener('click', function(event) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        var href = button.href && button.href.indexOf('.xpi') !== -1 ? button.href : '\(fallbackExtensionURL.absoluteString)';
+                        window.webkit.messageHandlers.\(messageHandlerName).postMessage(href);
+                    }, true);
+                });
+            }
+            hook();
+            new MutationObserver(hook).observe(document.body, { childList: true, subtree: true });
+        })();
+        """
+
+    private(set) var webView: WKWebView!
+    private(set) var urlTextField: UITextField!
+    private let startURL: URL?
+
+    init(startURL: URL? = BrowserViewController.defaultStartURL) {
+        self.startURL = startURL
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        self.startURL = BrowserViewController.defaultStartURL
+        super.init(coder: coder)
+    }
+
+    deinit {
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.messageHandlerName)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.backgroundColor = .systemBackground
 
-        // Create a WKWebView instance
-        webView = WKWebView(frame: view.bounds)
+        let contentController = WKUserContentController()
+        contentController.add(WeakScriptMessageHandler(delegate: self), name: Self.messageHandlerName)
+        contentController.addUserScript(WKUserScript(source: Self.installButtonScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
-        // Set the custom user agent string to make the website believe that the request is coming from a desktop version of Firefox
-        webView.customUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:89.0) Gecko/20100101 Firefox/89.0"
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController = contentController
 
-        // Set the navigation delegate to self
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.customUserAgent = Self.firefoxUserAgent
         webView.navigationDelegate = self
-
-        // Add the web view to the view controller's view
+        webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
 
-        // Load the website
-        let url = URL(string: "https://addons.mozilla.org/en-US/firefox/addon/top-sites-button/")!
-        let request = URLRequest(url: url)
-        webView.load(request)
+        let bar = makeURLBar()
+        view.addSubview(bar)
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-
-            let javascript = """
-                document.querySelector('.Button--action').addEventListener('click', function() {
-                    webkit.messageHandlers.installExtension.postMessage("https://addons.mozilla.org/firefox/downloads/latest/top-sites-button/addon-1865-latest.xpi");
-                });
-                document.querySelector('.Button--action').textContent = '+ Add to Orion';
-            """
-            self.webView.evaluateJavaScript(javascript) { (_, error) in
-                if let error = error {
-                    print("Error evaluating JavaScript: \(error.localizedDescription)")
-                } else {
-                    print("JavaScript executed successfully")
-
-                    // Add code to download and install the extension when the button is tapped
-                    let userScript = WKUserScript(source: "window.webkit.messageHandlers.installExtensionButton = { postMessage: function(url) { window.location.href = url; } }", injectionTime: .atDocumentStart, forMainFrameOnly: true)
-                    self.webView.configuration.userContentController.addUserScript(userScript)
-                    self.webView.configuration.userContentController.add(self, name: "installExtension")
-                }
-            }
-        }
-
-        // Create the URL bar
-        let toolbar = UIToolbar()
-        toolbar.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(toolbar)
-
-        let backButton = UIBarButtonItem(title: "<", style: .plain, target: self, action: #selector(goBack))
-        self.backButton = backButton
-
-        let urlTextField = UITextField()
-        urlTextField.translatesAutoresizingMaskIntoConstraints = false
-        urlTextField.borderStyle = .roundedRect
-        urlTextField.delegate = self
-        self.urlTextField = urlTextField
-
-        let urlBar = UIBarButtonItem(customView: urlTextField)
-        toolbar.items = [backButton, UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil), urlBar]
-
-        // Add the toolbar to the bottom of the view
+        let guide = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            toolbar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
-        ])
-
-        // Create the "+" button for new tabs
-        let newTabButton = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(newTab))
-
-        // Add a flexible spacer between the "+" button and the URL bar
-        let spacer = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
-
-        // Add the new tab button and the spacer to the right side of the toolbar
-        toolbar.items?.append(contentsOf: [spacer, newTabButton])
-
-        // Increase the width of the URL text field
-        urlTextField.widthAnchor.constraint(equalToConstant: 350).isActive = true
-
-        // Add the web view constraints
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
+            webView.topAnchor.constraint(equalTo: guide.topAnchor),
             webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            webView.topAnchor.constraint(equalTo: view.topAnchor, constant: 40),
-            webView.bottomAnchor.constraint(equalTo: toolbar.topAnchor)
+            webView.bottomAnchor.constraint(equalTo: bar.topAnchor),
+
+            bar.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 8),
+            bar.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -8),
+            bar.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
+            bar.heightAnchor.constraint(equalToConstant: 36)
         ])
+
+        if let startURL = startURL {
+            webView.load(URLRequest(url: startURL))
+        }
     }
 
-    @objc public func installExtension(from fileURL: URL) {
-        guard let extensionURL = URL(string: "https://addons.mozilla.org/firefox/downloads/latest/top-sites-button/addon-1865-latest.xpi") else {
-            print("Error: Invalid extension URL")
+    private func makeURLBar() -> UIStackView {
+        let backButton = UIButton(type: .system)
+        backButton.setImage(UIImage(systemName: "chevron.left"), for: .normal)
+        backButton.accessibilityLabel = "Back"
+        backButton.addTarget(self, action: #selector(goBack), for: .touchUpInside)
+
+        let newTabButton = UIButton(type: .system)
+        newTabButton.setImage(UIImage(systemName: "plus"), for: .normal)
+        newTabButton.accessibilityLabel = "New Tab"
+        newTabButton.addTarget(self, action: #selector(newTab), for: .touchUpInside)
+
+        let textField = UITextField()
+        textField.borderStyle = .roundedRect
+        textField.placeholder = "Enter address"
+        textField.keyboardType = .URL
+        textField.autocapitalizationType = .none
+        textField.autocorrectionType = .no
+        textField.returnKeyType = .go
+        textField.clearButtonMode = .whileEditing
+        textField.accessibilityIdentifier = "urlTextField"
+        textField.delegate = self
+        urlTextField = textField
+
+        backButton.setContentHuggingPriority(.required, for: .horizontal)
+        newTabButton.setContentHuggingPriority(.required, for: .horizontal)
+
+        let stack = UIStackView(arrangedSubviews: [backButton, textField, newTabButton])
+        stack.axis = .horizontal
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        return stack
+    }
+
+    // MARK: - URL handling
+
+    /// Turns user input like "apple.com" into a loadable URL by defaulting to https.
+    static func normalizedURL(from input: String) -> URL? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !text.contains(" ") else { return nil }
+
+        if let url = URL(string: text), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), url.host != nil {
+            return url
+        }
+        guard let url = URL(string: "https://" + text), let host = url.host, host.contains(".") || host == "localhost" else {
+            return nil
+        }
+        return url
+    }
+
+    // MARK: - Extension install (mock)
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == Self.messageHandlerName,
+              let urlString = message.body as? String,
+              let url = URL(string: urlString) else {
             return
         }
+        installExtension(from: url)
+    }
 
-        let task = URLSession.shared.downloadTask(with: extensionURL) { (url, _, error) in
-            if let error = error {
-                print("Error downloading extension: \(error.localizedDescription)")
-                return
+    /// Downloads the .xpi and stores it in Application Support/Extensions. This is a mock
+    /// install: WebKit cannot run Firefox add-ons, so the app then shows a stand-in Top Sites page.
+    func installExtension(from extensionURL: URL) {
+        let task = URLSession.shared.downloadTask(with: extensionURL) { [weak self] location, response, error in
+            let result: Result<URL, Error>
+            if let location = location {
+                result = Result { try Self.moveDownloadedExtension(from: location, suggestedName: response?.suggestedFilename ?? extensionURL.lastPathComponent) }
+            } else {
+                result = .failure(error ?? URLError(.unknown))
             }
 
-            guard let downloadedFileURL = url else {
-                print("Error: Downloaded file URL is nil")
-                return
-            }
-
-            let fileManager = FileManager.default
-            let extensionsDirURL = fileManager.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Application Support/Firefox/Extensions", isDirectory: true)
-
-            do {
-                if !fileManager.fileExists(atPath: extensionsDirURL.path) {
-                    try fileManager.createDirectory(at: extensionsDirURL, withIntermediateDirectories: true, attributes: nil)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                switch result {
+                case .success(let fileURL):
+                    self.showInstalledExtension(at: fileURL)
+                case .failure(let error):
+                    self.showError(title: "Install failed", error: error)
                 }
-
-                let destFilePath = extensionsDirURL.appendingPathComponent(downloadedFileURL.lastPathComponent)
-                try fileManager.moveItem(at: downloadedFileURL, to: destFilePath)
-
-                print("Downloaded file to: \(destFilePath)")
-                print("Installed extension to: \(extensionsDirURL)")
-
-                DispatchQueue.main.async {
-                    let outputController = TopSitesViewController(extensionFileURL: destFilePath)
-                    self.navigationController?.pushViewController(outputController, animated: true)
-                }
-            } catch {
-                print("Error installing extension: \(error.localizedDescription)")
             }
         }
-
         task.resume()
     }
 
-    func downloadExtension(extensionURL: URL) {
-        let task = URLSession.shared.downloadTask(with: extensionURL) { localURL, _, error in
-            guard let localURL = localURL else {
-                print("Error downloading extension: \(error?.localizedDescription ?? "Unknown error")")
-                return
-            }
-
-            do {
-                let documentsURL = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
-                let destinationURL = documentsURL.appendingPathComponent(extensionURL.lastPathComponent)
-
-                try FileManager.default.moveItem(at: localURL, to: destinationURL)
-
-                DispatchQueue.main.async {
-                    self.installExtension(from: destinationURL)
-                }
-            } catch {
-                print("Error moving downloaded file: \(error)")
-            }
-        }
-        task.resume()
-
-        let downloadTask = URLSession.shared.downloadTask(with: extensionURL) { (location, _, error) in
-            guard error == nil else {
-                print("Error downloading extension: \(error!)")
-                return
-            }
-
-            guard let location = location else {
-                print("Error: No location found for downloaded extension")
-                return
-            }
-
-            let fileManager = FileManager.default
-            let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
-            let destFilePath = documentsURL.appendingPathComponent(location.lastPathComponent)
-
-            do {
-                try fileManager.moveItem(at: location, to: destFilePath)
-                print("Downloaded extension to: \(destFilePath)")
-                DispatchQueue.main.async {
-                    self.installExtension(from: destFilePath)
-                }
-            } catch {
-                print("Error moving extension file: \(error.localizedDescription)")
-            }
-        }
-
-        print("Starting download task...")
-        downloadTask.resume()
+    static func extensionsDirectory() throws -> URL {
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return support.appendingPathComponent("Extensions", isDirectory: true)
     }
+
+    /// Moves a downloaded file into the extensions folder, replacing any previous copy.
+    static func moveDownloadedExtension(from location: URL, suggestedName: String) throws -> URL {
+        let fileManager = FileManager.default
+        let directory = try extensionsDirectory()
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        var name = (suggestedName as NSString).lastPathComponent
+        if name.isEmpty { name = "extension" }
+        if !name.lowercased().hasSuffix(".xpi") { name += ".xpi" }
+
+        let destination = directory.appendingPathComponent(name)
+        if fileManager.fileExists(atPath: destination.path) {
+            try fileManager.removeItem(at: destination)
+        }
+        try fileManager.moveItem(at: location, to: destination)
+        return destination
+    }
+
+    private func showInstalledExtension(at fileURL: URL) {
+        let topSites = TopSitesViewController(extensionFileURL: fileURL)
+        if let navigationController = navigationController {
+            navigationController.pushViewController(topSites, animated: true)
+        } else {
+            present(UINavigationController(rootViewController: topSites), animated: true)
+        }
+    }
+
+    private func showError(title: String, error: Error) {
+        guard viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+        let alert = UIAlertController(title: title, message: error.localizedDescription, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+
+    // MARK: - Actions
 
     @objc private func newTab() {
-        // Create a new tab
-        let newTab = BrowserViewController()
-        navigationController?.pushViewController(newTab, animated: true)
+        navigationController?.pushViewController(BrowserViewController(), animated: true)
     }
 
     @objc private func goBack() {
-        // Go back to the previous page
         if webView.canGoBack {
             webView.goBack()
         }
@@ -223,18 +245,32 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        // Update the URL text field when the page starts loading
         urlTextField.text = webView.url?.absoluteString
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        handleNavigationError(error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        handleNavigationError(error)
+    }
+
+    private func handleNavigationError(_ error: Error) {
+        // Cancelled loads (for example a new URL typed while loading) are not real failures.
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        showError(title: "Could not load page", error: error)
     }
 
     // MARK: - UITextFieldDelegate
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-        // Load the requested URL when the user presses Enter
-        if let text = textField.text, let url = URL(string: text) {
-            webView.load(URLRequest(url: url))
-            textField.resignFirstResponder()
+        guard let url = Self.normalizedURL(from: textField.text ?? "") else {
+            showError(title: "Invalid address", error: URLError(.badURL))
+            return false
         }
+        webView.load(URLRequest(url: url))
+        textField.resignFirstResponder()
         return true
     }
 }
