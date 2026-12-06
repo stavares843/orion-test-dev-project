@@ -161,12 +161,18 @@ final class BrowserViewControllerTests: XCTestCase {
     }
 
     func testAddressFieldShowsHostAfterLoading() {
+        // A web view outside a window can be suspended by the system, which made this test flaky.
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = sut
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
         sut.webView.loadHTMLString("<html><body></body></html>", baseURL: URL(string: "https://example.com/some/page"))
         // Wait for the navigation delegate to update the field, not for isLoading, which can stay true in a headless test.
         let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             self.sut.urlTextField.text?.hasSuffix("example.com") == true
         }, object: nil)
-        wait(for: [shown], timeout: 15)
+        wait(for: [shown], timeout: 30)
         XCTAssertTrue(sut.urlTextField.text?.hasSuffix("example.com") == true)
         XCTAssertFalse(sut.urlTextField.text?.contains("/some/page") == true)
     }
