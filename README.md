@@ -30,7 +30,7 @@ xcodebuild test -project Orion.xcodeproj -scheme Orion \
   -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:OrionTests
 ```
 
-Unit tests cover URL normalization, the user agent, the injected script, message handler registration, view controller release (no retain cycle) and saving the downloaded file. UI tests (`OrionUITests`) check the browser chrome and run from Xcode. CI runs the unit tests on every push and pull request.
+Unit tests cover URL normalization, the user agent, the injected script, message handler registration, view controller release (no retain cycle) and saving the downloaded file. UI tests (`OrionUITests`) check the browser chrome and run from Xcode. CI runs the unit tests on pushes to `main` and on pull requests.
 
 ## Limitations
 
