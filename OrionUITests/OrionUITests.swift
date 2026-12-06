@@ -18,7 +18,7 @@ final class OrionUITests: XCTestCase {
         XCTAssertTrue(app.textFields["urlTextField"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Back"].exists)
         XCTAssertTrue(app.buttons["New Tab"].exists)
-        XCTAssertTrue(app.tabBars.buttons["Browser"].exists)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
     }
 
     func testNewTabPushesAnotherBrowser() {

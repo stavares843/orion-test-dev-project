@@ -7,18 +7,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
 
-        let tabBarController = UITabBarController()
-        tabBarController.viewControllers = [createBrowserTab()]
-
+        // A single browser screen, so no tab bar: the address bar sits at the bottom instead.
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = tabBarController
+        window.rootViewController = UINavigationController(rootViewController: BrowserViewController())
         window.makeKeyAndVisible()
         self.window = window
-    }
-
-    private func createBrowserTab() -> UINavigationController {
-        let browserVC = BrowserViewController()
-        browserVC.tabBarItem = UITabBarItem(title: "Browser", image: UIImage(systemName: "globe"), tag: 0)
-        return UINavigationController(rootViewController: browserVC)
     }
 }
