@@ -1,4 +1,10 @@
-docs/build
 /build
+DerivedData/
+xcuserdata/
+*.xcuserstate
 undocumented.json
 *.tgz
+.DS_Store
+
+# keep Info.plist tracked (overrides a global ignore)
+!Info.plist
