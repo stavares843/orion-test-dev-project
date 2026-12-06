@@ -57,7 +57,9 @@ final class BrowserViewControllerTests: XCTestCase {
     func testTypedAddressLoadsWithHTTPSDefault() {
         sut.urlTextField.text = "example.com"
         XCTAssertTrue(sut.textFieldShouldReturn(sut.urlTextField))
-        XCTAssertEqual(sut.webView.url?.absoluteString, "https://example.com")
+        // WebKit normalizes the URL (adds a trailing slash), so compare scheme and host.
+        XCTAssertEqual(sut.webView.url?.scheme, "https")
+        XCTAssertEqual(sut.webView.url?.host, "example.com")
     }
 
     func testNormalizedURL() {
