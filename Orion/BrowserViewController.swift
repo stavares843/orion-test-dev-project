@@ -54,6 +54,7 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
     private(set) var webView: WKWebView!
     private(set) var urlTextField: UITextField!
     private let startURL: URL?
+    private(set) var isInstalling = false
 
     init(startURL: URL? = BrowserViewController.defaultStartURL) {
         self.startURL = startURL
@@ -185,17 +186,18 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
 
     /// Downloads the .xpi and stores it in Application Support/Extensions. This is a mock
     /// install: WebKit cannot run Firefox add-ons, so the app then shows a stand-in Top Sites page.
-    func installExtension(from extensionURL: URL) {
+    /// Returns false when an install is already running, so repeated taps do not start
+    /// parallel downloads that each push a Top Sites page.
+    @discardableResult
+    func installExtension(from extensionURL: URL) -> Bool {
+        guard !isInstalling else { return false }
+        isInstalling = true
         let task = URLSession.shared.downloadTask(with: extensionURL) { [weak self] location, response, error in
-            let result: Result<URL, Error>
-            if let location = location {
-                result = Result { try Self.moveDownloadedExtension(from: location, suggestedName: response?.suggestedFilename ?? extensionURL.lastPathComponent) }
-            } else {
-                result = .failure(error ?? URLError(.unknown))
-            }
+            let result = Self.installResult(location: location, response: response, error: error, fallbackName: extensionURL.lastPathComponent)
 
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                self.isInstalling = false
                 switch result {
                 case .success(let fileURL):
                     self.showInstalledExtension(at: fileURL)
@@ -205,6 +207,19 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
             }
         }
         task.resume()
+        return true
+    }
+
+    /// Turns a finished download into the installed file, rejecting HTTP errors so an
+    /// error page is never saved as an .xpi.
+    static func installResult(location: URL?, response: URLResponse?, error: Error?, fallbackName: String) -> Result<URL, Error> {
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            return .failure(URLError(.badServerResponse))
+        }
+        guard let location = location else {
+            return .failure(error ?? URLError(.unknown))
+        }
+        return Result { try moveDownloadedExtension(from: location, suggestedName: response?.suggestedFilename ?? fallbackName) }
     }
 
     static func extensionsDirectory() throws -> URL {

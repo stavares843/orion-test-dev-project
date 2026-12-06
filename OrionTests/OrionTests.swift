@@ -106,6 +106,33 @@ final class BrowserViewControllerTests: XCTestCase {
         XCTAssertEqual(installed.pathExtension, "xpi")
     }
 
+    func testHTTPErrorResponseIsNotInstalled() throws {
+        let file = try makeTemporaryFile(contents: "<html>Not Found</html>")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let url = URL(string: "https://addons.mozilla.org/firefox/downloads/file/1/missing.xpi")!
+        let response = HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)
+        let result = BrowserViewController.installResult(location: file, response: response, error: nil, fallbackName: "missing.xpi")
+        XCTAssertThrowsError(try result.get())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testSuccessfulResponseIsInstalled() throws {
+        let file = try makeTemporaryFile(contents: "xpi")
+        let url = URL(string: "https://addons.mozilla.org/firefox/downloads/file/1/ok.xpi")!
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
+        let name = "orion-test-\(UUID().uuidString).xpi"
+        let installed = try BrowserViewController.installResult(location: file, response: response, error: nil, fallbackName: name).get()
+        defer { try? FileManager.default.removeItem(at: installed) }
+        XCTAssertEqual(try String(contentsOf: installed, encoding: .utf8), "xpi")
+    }
+
+    func testSecondInstallIsIgnoredWhileOneIsRunning() {
+        let url = URL(string: "https://127.0.0.1:9/orion-test.xpi")!
+        XCTAssertTrue(sut.installExtension(from: url))
+        XCTAssertTrue(sut.isInstalling)
+        XCTAssertFalse(sut.installExtension(from: url))
+    }
+
     private func makeTemporaryFile(contents: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tmp")
         try contents.write(to: url, atomically: true, encoding: .utf8)
