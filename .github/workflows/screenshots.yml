@@ -1,0 +1,56 @@
+name: Screenshots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  screenshots:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick and boot an iPhone simulator
+        id: sim
+        run: |
+          xcrun simctl list devices available
+          UDID=$(xcrun simctl list devices available | grep -m1 -E '^\s+iPhone 16 ' | grep -oE '[0-9A-F-]{36}')
+          if [ -z "$UDID" ]; then
+            UDID=$(xcrun simctl list devices available | grep -m1 -E '^\s+iPhone' | grep -oE '[0-9A-F-]{36}')
+          fi
+          if [ -z "$UDID" ]; then
+            echo "No available iPhone simulator found"
+            exit 1
+          fi
+          echo "Using simulator $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Run screenshot test
+        run: |
+          xcodebuild test \
+            -project Orion.xcodeproj \
+            -scheme Orion \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -only-testing:OrionUITests/ScreenshotTests \
+            -resultBundlePath Screenshots.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Extract screenshots
+        if: always()
+        run: |
+          mkdir -p screenshots
+          if [ -d Screenshots.xcresult ]; then
+            xcrun xcresulttool export attachments --path Screenshots.xcresult --output-path screenshots || true
+          fi
+          ls -la screenshots
+          cat screenshots/manifest.json || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots
