@@ -43,7 +43,10 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
                         event.preventDefault();
                         event.stopPropagation();
                         var href = button.href && button.href.indexOf('.xpi') !== -1 ? button.href : '\(fallbackExtensionURL.absoluteString)';
-                        window.webkit.messageHandlers.\(messageHandlerName).postMessage(href);
+                        // The add-on title is "<name>" followed by a "by <author>" span.
+                        var title = document.querySelector('.AddonTitle');
+                        var name = title && title.firstChild ? title.firstChild.textContent.trim() : '';
+                        window.webkit.messageHandlers.\(messageHandlerName).postMessage({ url: href, name: name });
                     }, true);
                 });
             }
@@ -236,12 +239,23 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
         guard message.name == Self.messageHandlerName,
               message.frameInfo.isMainFrame,
               origin.protocol == "https", origin.host == Self.extensionHost,
-              let urlString = message.body as? String,
-              let url = URL(string: urlString),
-              Self.isAllowedExtensionURL(url) else {
+              let request = Self.installRequest(from: message.body),
+              Self.isAllowedExtensionURL(request.url) else {
             return
         }
-        installExtension(from: url)
+        installExtension(from: request.url, name: request.name)
+    }
+
+    /// Reads the message body: `{ url, name }` from the user script, or a bare URL string.
+    static func installRequest(from body: Any) -> (url: URL, name: String?)? {
+        let dictionary = body as? [String: Any]
+        guard let urlString = dictionary?["url"] as? String ?? body as? String,
+              let url = URL(string: urlString) else {
+            return nil
+        }
+        let name = (dictionary?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let name = name, !name.isEmpty, name.count <= 80 else { return (url, nil) }
+        return (url, name)
     }
 
     static let extensionHost = "addons.mozilla.org"
@@ -254,29 +268,24 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
             && url.pathExtension.lowercased() == "xpi"
     }
 
-    /// Downloads the .xpi and stores it in Application Support/Extensions. This is a mock
-    /// install: WebKit cannot run Firefox add-ons, so the app then shows a stand-in Top Sites page.
-    /// Returns false when an install is already running, so repeated taps do not start
-    /// parallel downloads that each push a Top Sites page.
+    /// Asks in a bottom sheet before downloading the .xpi into Application Support/Extensions.
+    /// This is a mock install: WebKit cannot run Firefox add-ons, so the app then shows a
+    /// stand-in Top Sites page. Returns false when an install is already in progress, so
+    /// repeated taps do not open more sheets or start parallel downloads.
     @discardableResult
-    func installExtension(from extensionURL: URL) -> Bool {
-        guard !isInstalling else { return false }
+    func installExtension(from extensionURL: URL, name: String? = nil) -> Bool {
+        guard !isInstalling, presentedViewController == nil else { return false }
         isInstalling = true
-        let task = URLSession.shared.downloadTask(with: extensionURL) { [weak self] location, response, error in
-            let result = Self.installResult(location: location, response: response, error: error, fallbackName: extensionURL.lastPathComponent)
-
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.isInstalling = false
-                switch result {
-                case .success(let fileURL):
-                    self.showInstalledExtension(at: fileURL)
-                case .failure(let error):
-                    self.showError(title: "Install failed", error: error)
-                }
+        let sheet = InstallSheetViewController(extensionURL: extensionURL, addonName: name)
+        let addonName = sheet.addonName
+        sheet.onFinish = { [weak self] fileURL in
+            guard let self = self else { return }
+            self.isInstalling = false
+            if let fileURL = fileURL {
+                self.showInstalledExtension(at: fileURL, name: addonName)
             }
         }
-        task.resume()
+        present(sheet, animated: true)
         return true
     }
 
@@ -315,7 +324,7 @@ class BrowserViewController: UIViewController, WKNavigationDelegate, UITextField
         return destination
     }
 
-    private func showInstalledExtension(at fileURL: URL) {
+    private func showInstalledExtension(at fileURL: URL, name: String) {
         let topSites = TopSitesViewController(extensionFileURL: fileURL)
         if let navigationController = navigationController {
             navigationController.pushViewController(topSites, animated: true)
