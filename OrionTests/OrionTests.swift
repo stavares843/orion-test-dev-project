@@ -35,8 +35,8 @@ final class BrowserViewControllerTests: XCTestCase {
         wait(for: [loaded], timeout: 10)
 
         let evaluated = expectation(description: "javascript evaluated")
-        let js = "typeof window.webkit.messageHandlers.\(BrowserViewController.messageHandlerName).postMessage"
-        sut.webView.evaluateJavaScript(js) { result, error in
+        let script = "typeof window.webkit.messageHandlers.\(BrowserViewController.messageHandlerName).postMessage"
+        sut.webView.evaluateJavaScript(script) { result, error in
             XCTAssertNil(error)
             XCTAssertEqual(result as? String, "function")
             evaluated.fulfill()
