@@ -1,63 +1,118 @@
 import XCTest
+import WebKit
 
 @testable import Orion
 
-class BrowserViewControllerTests: XCTestCase {
+final class BrowserViewControllerTests: XCTestCase {
 
-    var sut: BrowserViewController!
+    private var sut: BrowserViewController!
 
-    override func setUpWithError() throws {
-        try super.setUpWithError()
-        sut = BrowserViewController()
+    override func setUp() {
+        super.setUp()
+        // No start URL so the tests do not depend on the network.
+        sut = BrowserViewController(startURL: nil)
         sut.loadViewIfNeeded()
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() {
         sut = nil
-        try super.tearDownWithError()
+        super.tearDown()
     }
 
-    func testWebViewLoadsWebsite() {
-        // Given
-        let expectedUrl = URL(string: "https://addons.mozilla.org/en-US/firefox/addon/top-sites-button/")!
-
-        // When
-        sut.viewDidLoad()
-
-        // Then
-        XCTAssertEqual(sut.webView.url, expectedUrl)
+    func testUsesFirefoxDesktopUserAgent() {
+        XCTAssertEqual(sut.webView.customUserAgent, BrowserViewController.firefoxUserAgent)
+        XCTAssertTrue(BrowserViewController.firefoxUserAgent.contains("Firefox/"))
     }
 
-    func testWebView_CustomUserAgent() {
-            sut.viewDidLoad()
-            XCTAssertEqual(sut.webView.customUserAgent, "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:89.0) Gecko/20100101 Firefox/89.0")
-        }
-
-    func testLoadingURL() {
-            // Set the URL text field to a test URL and call the textFieldShouldReturn(_:) method
-            sut.urlTextField.text = "https://addons.mozilla.org/en-US/firefox/addon/top-sites-button/"
-            let shouldReturn = sut.textFieldShouldReturn(sut.urlTextField)
-
-            // Verify that the web view is loaded with the expected URL
-            XCTAssertTrue(shouldReturn)
-            XCTAssertEqual(sut.webView.url?.absoluteString, "https://addons.mozilla.org/en-US/firefox/addon/top-sites-button/")
-        }
-
-    /*func testInstallExtension() { // skip test because extension is not really installed
-        // Given
-        let extensionUrl = URL(string: "https://addons.mozilla.org/firefox/downloads/latest/top-sites-button/addon-1865-latest.xpi")!
-        let expectation = self.expectation(description: "extension downloaded")
-
-        // When
-        sut.installExtension(from: extensionUrl)
-
-        // Then
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10.0) {
-            let fileManager = FileManager.default
-            let extensionsDirURL = fileManager.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Extensions")
-            let installedExtension = extensionsDirURL.appendingPathComponent("topsitesbutton@mozilla.org.xpi")
-            XCTAssertTrue(fileManager.fileExists(atPath: installedExtension.path))
-            expectation.fulfill()
-        }
-        waitForExpectations(timeout: 15.0, handler: nil)*/
+    func testInstallButtonScriptIsInjectedAtDocumentEnd() {
+        let scripts = sut.webView.configuration.userContentController.userScripts
+        XCTAssertTrue(scripts.contains { $0.source == BrowserViewController.installButtonScript && $0.injectionTime == .atDocumentEnd })
     }
+
+    func testMessageHandlerIsRegisteredBeforeAnyPageLoads() {
+        sut.webView.loadHTMLString("<html><body></body></html>", baseURL: nil)
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !self.sut.webView.isLoading }, object: nil)
+        wait(for: [loaded], timeout: 10)
+
+        let evaluated = expectation(description: "javascript evaluated")
+        let js = "typeof window.webkit.messageHandlers.\(BrowserViewController.messageHandlerName).postMessage"
+        sut.webView.evaluateJavaScript(js) { result, error in
+            XCTAssertNil(error)
+            XCTAssertEqual(result as? String, "function")
+            evaluated.fulfill()
+        }
+        wait(for: [evaluated], timeout: 10)
+    }
+
+    func testViewControllerIsReleased() {
+        weak var weakController: BrowserViewController?
+        autoreleasepool {
+            let controller = BrowserViewController(startURL: nil)
+            controller.loadViewIfNeeded()
+            weakController = controller
+        }
+        XCTAssertNil(weakController, "BrowserViewController leaked (message handler retain cycle?)")
+    }
+
+    func testTypedAddressLoadsWithHTTPSDefault() {
+        sut.urlTextField.text = "example.com"
+        XCTAssertTrue(sut.textFieldShouldReturn(sut.urlTextField))
+        XCTAssertEqual(sut.webView.url?.absoluteString, "https://example.com")
+    }
+
+    func testNormalizedURL() {
+        XCTAssertEqual(BrowserViewController.normalizedURL(from: "apple.com")?.absoluteString, "https://apple.com")
+        XCTAssertEqual(BrowserViewController.normalizedURL(from: "  apple.com/mac ")?.absoluteString, "https://apple.com/mac")
+        XCTAssertEqual(BrowserViewController.normalizedURL(from: "http://example.com")?.absoluteString, "http://example.com")
+        XCTAssertEqual(BrowserViewController.normalizedURL(from: "https://addons.mozilla.org/en-US/firefox/")?.absoluteString, "https://addons.mozilla.org/en-US/firefox/")
+        XCTAssertNil(BrowserViewController.normalizedURL(from: ""))
+        XCTAssertNil(BrowserViewController.normalizedURL(from: "not a url"))
+        XCTAssertNil(BrowserViewController.normalizedURL(from: "javascript:alert(1)"))
+    }
+
+    func testMoveDownloadedExtensionUsesXpiNameAndReplacesExistingFile() throws {
+        let name = "orion-test-\(UUID().uuidString).xpi"
+        let first = try makeTemporaryFile(contents: "one")
+        let second = try makeTemporaryFile(contents: "two")
+
+        let installed = try BrowserViewController.moveDownloadedExtension(from: first, suggestedName: name)
+        defer { try? FileManager.default.removeItem(at: installed) }
+        XCTAssertEqual(installed.lastPathComponent, name)
+
+        let replaced = try BrowserViewController.moveDownloadedExtension(from: second, suggestedName: name)
+        XCTAssertEqual(replaced, installed)
+        XCTAssertEqual(try String(contentsOf: replaced, encoding: .utf8), "two")
+    }
+
+    func testMoveDownloadedExtensionAddsXpiExtension() throws {
+        let file = try makeTemporaryFile(contents: "x")
+        let installed = try BrowserViewController.moveDownloadedExtension(from: file, suggestedName: "orion-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: installed) }
+        XCTAssertEqual(installed.pathExtension, "xpi")
+    }
+
+    private func makeTemporaryFile(contents: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tmp")
+        try contents.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+}
+
+final class TopSitesViewControllerTests: XCTestCase {
+
+    func testDeallocatesWithoutLoadingView() {
+        weak var weakController: TopSitesViewController?
+        autoreleasepool {
+            let controller = TopSitesViewController(extensionFileURL: URL(fileURLWithPath: "/tmp/test.xpi"))
+            weakController = controller
+        }
+        XCTAssertNil(weakController)
+    }
+
+    func testCreatesWebViewWhenLoaded() {
+        let controller = TopSitesViewController(extensionFileURL: URL(fileURLWithPath: "/tmp/test.xpi"))
+        controller.loadViewIfNeeded()
+        XCTAssertNotNil(controller.webView)
+        XCTAssertEqual(controller.title, "Top Sites")
+    }
+}
